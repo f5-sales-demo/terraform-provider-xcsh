@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDownloadSpecsActionGCPOperationalPair(t *testing.T) {
@@ -100,7 +101,12 @@ func TestDownloadSpecsActionGCPOperationalPair(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				release := map[string]any{"tag_name": tag, "draft": false, "prerelease": false, "immutable": true, "assets": releaseAssets, "body": "<!-- publication-receipt:" + string(receiptJSON) + " -->"}
+				release := map[string]any{
+					"tag_name": tag, "draft": false, "prerelease": false, "immutable": true,
+					"html_url":     "https://github.com/f5-sales-demo/api-specs-enriched/releases/tag/" + tag,
+					"published_at": time.Now().UTC().Format(time.RFC3339),
+					"assets":       releaseAssets, "body": "<!-- publication-receipt:" + string(receiptJSON) + " -->",
+				}
 				for name, value := range map[string]any{"release.json": release, "asset-files.json": files, "commit.json": map[string]string{"sha": commit}} {
 					raw, err := json.Marshal(value)
 					if err != nil {
