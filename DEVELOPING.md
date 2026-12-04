@@ -12,6 +12,13 @@ They provide reproducible generation and publication evidence; they do not selec
 an older release for future updates. Historical delivery ledgers remain evidence
 of completed publications.
 
+Immutable download verification assesses the existing 90-day behavioral evidence
+window at the release publication time. The verified GitHub release metadata must
+identify the same final immutable tag, commit and SMSv2 asset hashes. Direct
+invocations of `scripts/validate-smsv2-release.py` use the current time by default;
+its `--release-metadata` option supplies this explicit historical context.
+Evidence timestamps, qualification holds and the 90-day limit remain unchanged.
+
 Sync OpenAPI Specs resolves latest on every upstream notification, manual run,
 and hourly reconciliation. A newer release supersedes an unpublished older
 delivery. An identical pending delivery resumes after active generation,
