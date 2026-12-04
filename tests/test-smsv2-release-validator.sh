@@ -193,6 +193,90 @@ reject_contract_mutation() {
 refresh_manifest "$work"
 python3 "$validator" "$work" "$tag" "$commit"
 
+# Historical qualification keeps original evidence bytes and the 90-day bound.
+historical="$work/historical-publication"
+mkdir "$historical"
+cp "$work"/*.json "$historical/"
+python3 - "$historical/smsv2-evidence-receipt.json" <<'PY'
+import datetime as dt
+import json
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+data = json.loads(path.read_text())
+data["recorded_at"] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=100)).isoformat()
+path.write_text(json.dumps(data))
+PY
+refresh_manifest "$historical"
+python3 - "$historical" "$tag" "$commit" <<'PY'
+import datetime as dt
+import hashlib
+import json
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+tag, commit = sys.argv[2:]
+names = ["smsv2-contract-manifest.json", "smsv2-contract.json", "smsv2-evidence-receipt.json"]
+assets = {name: "sha256:" + hashlib.sha256((root / name).read_bytes()).hexdigest() for name in names}
+receipt = {"version": tag[1:], "commit": commit, "assets": assets}
+metadata = {
+    "tag_name": tag, "draft": False, "prerelease": False, "immutable": True,
+    "html_url": f"https://github.com/f5-sales-demo/api-specs-enriched/releases/tag/{tag}",
+    "published_at": (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=80)).isoformat(),
+    "assets": [{"name": name, "digest": digest} for name, digest in assets.items()],
+    "body": "<!-- publication-receipt:" + json.dumps(receipt) + " -->",
+}
+(root / "publication.json").write_text(json.dumps(metadata))
+PY
+if python3 "$validator" "$historical" "$tag" "$commit" >/dev/null 2>&1; then
+  echo "expired evidence passed default current-time validation" >&2
+  exit 1
+fi
+python3 "$validator" "$historical" "$tag" "$commit" --release-metadata "$historical/publication.json"
+
+reject_publication_mutation() {
+  local name=$1 filter=$2
+  jq "$filter" "$historical/publication.json" >"$historical/$name.json"
+  if python3 "$validator" "$historical" "$tag" "$commit" --release-metadata "$historical/$name.json" >/dev/null 2>&1; then
+    printf 'invalid publication context was accepted: %s\n' "$name" >&2
+    exit 1
+  fi
+}
+
+reject_publication_mutation mutable '.immutable = false'
+reject_publication_mutation draft '.draft = true'
+reject_publication_mutation prerelease '.prerelease = true'
+reject_publication_mutation foreign-tag '.tag_name = "v99.0.0"'
+reject_publication_mutation foreign-repository '.html_url = "https://github.com/example/foreign/releases/tag/v7.0.1"'
+reject_publication_mutation missing-time 'del(.published_at)'
+reject_publication_mutation malformed-time '.published_at = "invalid"'
+reject_publication_mutation naive-time '.published_at = "2020-01-01T00:00:00"'
+reject_publication_mutation future-time '.published_at = "2999-01-01T00:00:00Z"'
+reject_publication_mutation postdated-evidence '.published_at = "2000-01-01T00:00:00Z"'
+reject_publication_mutation digest-mismatch '.assets[0].digest = ("sha256:" + ("0" * 64))'
+reject_publication_mutation duplicate-asset '.assets += [.assets[0]]'
+reject_publication_mutation missing-receipt '.body = ""'
+reject_publication_mutation foreign-commit '.body |= (sub("0123456789abcdef0123456789abcdef01234567"; "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))'
+reject_publication_mutation receipt-digest-mismatch '.body |= (sub("sha256:[0-9a-f]{64}"; "sha256:" + ("0" * 64)))'
+reject_publication_mutation ambiguous-receipt '.body = (.body + "\n" + .body)'
+
+python3 - "$historical/publication.json" "$historical/stale-at-publication.json" <<'PY'
+import datetime as dt
+import json
+import pathlib
+import sys
+
+data = json.loads(pathlib.Path(sys.argv[1]).read_text())
+data["published_at"] = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=5)).isoformat()
+pathlib.Path(sys.argv[2]).write_text(json.dumps(data))
+PY
+if python3 "$validator" "$historical" "$tag" "$commit" --release-metadata "$historical/stale-at-publication.json" >/dev/null 2>&1; then
+  echo "evidence already stale at publication was accepted" >&2
+  exit 1
+fi
+
 reject_parity_mutation() {
   local name=$1 filter=$2 directory="$work/parity-$1"
   mkdir "$directory"
