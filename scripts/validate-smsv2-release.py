@@ -614,8 +614,82 @@ def validate_openapi(openapi: dict) -> None:
         fail("SMSv2 node public_ip must preserve the null wire value")
 
 
+def release_qualification_time(
+    directory: pathlib.Path,
+    metadata_path: pathlib.Path,
+    tag: str,
+    commit: str,
+) -> dt.datetime:
+    """Bind historical qualification to the same immutable published assets."""
+    metadata = load_json(metadata_path, "GitHub release metadata")
+    if (
+        metadata.get("tag_name") != tag
+        or metadata.get("draft") is not False
+        or metadata.get("prerelease") is not False
+        or metadata.get("immutable") is not True
+        or metadata.get("html_url")
+        != f"https://github.com/f5-sales-demo/api-specs-enriched/releases/tag/{tag}"
+    ):
+        fail("qualification context must be the exact final immutable release")
+    body = metadata.get("body")
+    matches = (
+        re.findall(r"^<!-- publication-receipt:(.*) -->$", body, re.MULTILINE)
+        if isinstance(body, str)
+        else []
+    )
+    if len(matches) != 1:
+        fail("qualification context requires exactly one publication receipt")
+    try:
+        receipt = json.loads(matches[0])
+    except (ValueError, TypeError):
+        fail("qualification publication receipt is malformed")
+    if (
+        not isinstance(receipt, dict)
+        or set(receipt) != {"assets", "commit", "version"}
+        or receipt.get("version") != tag.removeprefix("v")
+        or receipt.get("commit") != commit
+        or not isinstance(receipt.get("assets"), dict)
+    ):
+        fail("qualification publication receipt names another source")
+    assets = metadata.get("assets")
+    if not isinstance(assets, list) or not all(
+        isinstance(asset, dict) for asset in assets
+    ):
+        fail("qualification release asset inventory is malformed")
+    for name in (
+        "smsv2-contract-manifest.json",
+        "smsv2-contract.json",
+        "smsv2-evidence-receipt.json",
+    ):
+        digest = "sha256:" + hashlib.sha256((directory / name).read_bytes()).hexdigest()
+        matching = [asset for asset in assets if asset.get("name") == name]
+        if (
+            len(matching) != 1
+            or matching[0].get("digest") != digest
+            or receipt["assets"].get(name) != digest
+        ):
+            fail(f"qualification publication checksum mismatch for {name}")
+    try:
+        published_at = dt.datetime.fromisoformat(
+            metadata["published_at"].replace("Z", "+00:00")
+        )
+        if published_at.tzinfo is None or published_at.utcoffset() is None:
+            fail("release publication timestamp must include a timezone")
+    except (KeyError, AttributeError, ValueError):
+        fail("release publication timestamp is invalid")
+    utc = dt.timezone.utc  # noqa: UP017 -- Python 3.9 compatibility is required.
+    if published_at > dt.datetime.now(utc):
+        fail("release publication timestamp is in the future")
+    return published_at
+
+
 def validate_evidence(
-    evidence: dict, contract_id: str, availability: str, site_upgrade: object
+    evidence: dict,
+    contract_id: str,
+    availability: str,
+    site_upgrade: object,
+    *,
+    qualification_time: object = None,
 ) -> None:
     """Validate the age and sanitization of the behavioral evidence."""
     try:
@@ -627,7 +701,19 @@ def validate_evidence(
     except (KeyError, AttributeError, ValueError):
         fail("evidence observation timestamp is invalid")
     utc = dt.timezone.utc  # noqa: UP017 -- Python 3.9 compatibility is required.
-    if dt.datetime.now(utc) - observed_at > dt.timedelta(days=90):
+    reference = dt.datetime.now(utc)
+    if qualification_time is not None:
+        if (
+            not isinstance(qualification_time, dt.datetime)
+            or qualification_time.tzinfo is None
+            or qualification_time.utcoffset() is None
+            or qualification_time > reference
+        ):
+            fail("evidence qualification time is invalid")
+        reference = qualification_time
+        if observed_at > reference:
+            fail("evidence postdates release publication")
+    if reference - observed_at > dt.timedelta(days=90):
         fail("evidence is stale")
     receipts = evidence.get("receipts")
     if (
@@ -855,11 +941,21 @@ def validate_parity(parity: dict, version: str) -> None:
 
 def main() -> None:
     """Validate all release assets supplied on the command line."""
-    if len(sys.argv) != 4:
-        fail("usage: validate-smsv2-release.py ASSET_DIRECTORY RELEASE_TAG COMMIT")
+    if len(sys.argv) not in (4, 6) or (
+        len(sys.argv) == 6 and sys.argv[4] != "--release-metadata"
+    ):
+        fail(
+            "usage: validate-smsv2-release.py ASSET_DIRECTORY RELEASE_TAG COMMIT "
+            "[--release-metadata VERIFIED_RELEASE_METADATA]"
+        )
     directory = pathlib.Path(sys.argv[1])
-    tag, commit = sys.argv[2:]
+    tag, commit = sys.argv[2:4]
     manifest = validate_manifest(directory, tag, commit)
+    qualification_time = (
+        release_qualification_time(directory, pathlib.Path(sys.argv[5]), tag, commit)
+        if len(sys.argv) == 6
+        else None
+    )
     contract = load_json(directory / "smsv2-contract.json", "SMSv2 contract")
     evidence = load_json(directory / "smsv2-evidence-receipt.json", "SMSv2 evidence")
     openapi = load_json(directory / "openapi.json", "OpenAPI specification")
@@ -878,9 +974,14 @@ def main() -> None:
         contract_id,
         contract["providers"]["aws"]["availability"],
         contract["providers"]["aws"].get("site_upgrade"),
+        qualification_time=qualification_time,
     )
     validate_concurrency(concurrency, version)
     validate_parity(parity, version)
+    if qualification_time is not None:
+        print(
+            f"SMSv2 evidence qualified at immutable publication {qualification_time.isoformat()}"
+        )
 
 
 if __name__ == "__main__":

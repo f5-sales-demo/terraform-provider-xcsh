@@ -270,6 +270,7 @@ case "$*" in
       --arg bundle_sha "$bundle_sha" \
       --arg catalog_sha "$catalog_sha" \
       --arg commit "$TAG_COMMIT" \
+      --arg published_at "$(jq -r .recorded_at "$SMSV2_EVIDENCE_FILE")" \
       --arg index_sha "$index_sha" \
       --arg minimal_sha "$minimal_sha" \
       --arg openapi_sha "$openapi_sha" \
@@ -280,7 +281,9 @@ case "$*" in
       --arg parity_sha "$parity_sha" \
       --arg changes_sha "$changes_sha" \
       --arg removals_sha "$removals_sha" '
-      {tag_name: "v2.1.208", draft: false, prerelease: false, immutable: true, assets: [
+      {tag_name: "v2.1.208", draft: false, prerelease: false, immutable: true,
+       html_url: "https://github.com/f5-sales-demo/api-specs-enriched/releases/tag/v2.1.208",
+       published_at: $published_at, assets: [
         {id: 202, name: "api-catalog.json", digest: ("sha256:" + $catalog_sha)},
         {id: 101, name: "f5xc-api-specs-v2.1.208.zip", digest: ("sha256:" + $bundle_sha)},
         {id: 204, name: "index.json", digest: ("sha256:" + $index_sha)},
