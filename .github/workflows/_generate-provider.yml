@@ -75,6 +75,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted'
+        run: |
+          test -x /opt/go-1.25.13/bin/go
+          printf '%s\n' /opt/go-1.25.13/bin >> "$GITHUB_PATH"
+
       - name: Verify immutable Go toolchain
         run: |
           go version

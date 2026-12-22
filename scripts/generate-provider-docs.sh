@@ -30,6 +30,8 @@ if [ "$validate_examples_only" = false ]; then
   required_commands+=(tfplugindocs)
   if [ "${PROVIDER_FORK_ISOLATION:-false}" = true ]; then
     required_commands+=(npx)
+  elif [ "${PROVIDER_IMAGE_DOCS_TOOLS:-false}" = true ]; then
+    required_commands+=(curl sha256sum)
   else
     required_commands+=(biome)
   fi
@@ -55,6 +57,22 @@ installed_terraform_version=$(terraform version -json | jq -er '.terraform_versi
 
 temporary_root=$(mktemp -d)
 trap 'rm -rf "$temporary_root"' EXIT
+
+if [ "$validate_examples_only" = false ] && [ "${PROVIDER_IMAGE_DOCS_TOOLS:-false}" = true ]; then
+  biome_version=2.5.6
+  installed_biome=$(biome --version 2>/dev/null || true)
+  if [[ "$installed_biome" != "$biome_version" && "$installed_biome" != "Version: $biome_version" ]]; then
+    formatter_dir="$temporary_root/formatter"
+    mkdir -p "$formatter_dir"
+    formatter="$formatter_dir/biome"
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+      --max-time 120 --retry 3 --output "$formatter" \
+      "https://github.com/biomejs/biome/releases/download/%40biomejs/biome%40${biome_version}/biome-linux-x64"
+    printf '%s  %s\n' 3cc9a0c3fa26ac26a89e8a3b203c010c9ae88e36f69a2679e79981f267ce9d57 "$formatter" | sha256sum --check --strict
+    chmod 0555 "$formatter"
+    export PATH="$formatter_dir:$PATH"
+  fi
+fi
 
 if [ "$validate_examples_only" = false ]; then
   echo "::group::Calculate minimum Terraform version"

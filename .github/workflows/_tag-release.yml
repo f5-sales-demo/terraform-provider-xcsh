@@ -80,6 +80,12 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted'
+        run: |
+          test -x /opt/go-1.25.13/bin/go
+          printf '%s\n' /opt/go-1.25.13/bin >> "$GITHUB_PATH"
+
       - name: Verify immutable Go toolchain
         run: |
           go version
@@ -100,6 +106,8 @@ jobs:
             | grep -F 'mod github.com/hashicorp/terraform-plugin-docs v0.25.0'
 
       - name: Regenerate all release-derived content
+        env:
+          PROVIDER_IMAGE_DOCS_TOOLS: ${{ runner.environment == 'self-hosted' }}
         run: |
           set -euo pipefail
           go run tools/generate-all-schemas.go --spec-dir=docs/specifications/api
@@ -370,6 +378,12 @@ jobs:
         uses: ./.github/actions/download-api-specs
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted' && steps.release_state.outputs.state != 'published'
+        run: |
+          test -x /opt/go-1.25.13/bin/go
+          printf '%s\n' /opt/go-1.25.13/bin >> "$GITHUB_PATH"
 
       - name: Verify immutable Go toolchain
         if: steps.release_state.outputs.state != 'published'
