@@ -151,6 +151,10 @@ jobs:
           test -x "$terraform_bin/terraform"
           printf '%s\n' "$terraform_bin" >> "$GITHUB_PATH"
 
+      - name: Select the verified documentation formatter
+        if: runner.environment == 'self-hosted'
+        uses: ./.github/actions/select-docs-biome
+
       - name: Verify immutable generation toolchain
         run: |
           set -euo pipefail

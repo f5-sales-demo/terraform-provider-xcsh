@@ -84,6 +84,10 @@ jobs:
         if: runner.environment == 'self-hosted'
         uses: ./.github/actions/select-image-go
 
+      - name: Select the verified documentation formatter
+        if: runner.environment == 'self-hosted'
+        uses: ./.github/actions/select-docs-biome
+
       - name: Verify immutable Go toolchain
         run: |
           go version

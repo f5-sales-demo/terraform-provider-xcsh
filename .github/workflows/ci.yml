@@ -175,6 +175,10 @@ jobs:
             | tr '\t' ' ' \
             | grep -F 'mod github.com/hashicorp/terraform-plugin-docs v0.25.0'
 
+      - name: Select the verified documentation formatter
+        if: runner.environment == 'self-hosted' && steps.check.outputs.needs_validation == 'true'
+        uses: ./.github/actions/select-docs-biome
+
       - name: Validate docs generation
         if: steps.check.outputs.needs_validation == 'true'
         env:
