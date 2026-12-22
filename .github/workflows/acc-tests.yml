@@ -282,6 +282,12 @@ jobs:
           terraform version -json | jq -e '.terraform_version == "1.16.3"' >/dev/null
           echo "TF_ACC_TERRAFORM_PATH=$TERRAFORM_PATH" >> "$GITHUB_ENV"
 
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted'
+        run: |
+          test -x /opt/go-1.25.13/bin/go
+          printf '%s\n' /opt/go-1.25.13/bin >> "$GITHUB_PATH"
+
       - name: Verify immutable Go toolchain
         run: |
           go version

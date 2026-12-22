@@ -26,6 +26,7 @@ const providerCandidateRunnerExpression = "${{ needs.validate.outputs.runner_lab
 const providerComputeRunnerExpression = "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'terraform-provider-xcsh-compute' }}"
 const providerShellRunnerExpression = "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'managed-socketless' }}"
 const sharedSocketlessRunnerExpression = "${{ github.repository == 'f5-sales-demo/xcsh' && 'xcsh-socketless' || 'managed-socketless' }}"
+const sharedHostedLinkedIssueRunnerExpression = "${{ github.repository == 'f5-sales-demo/xcsh' && 'ubuntu-latest' || 'managed-socketless' }}"
 const docsSocketlessRunnerExpression = "${{ github.repository == 'f5-sales-demo/docs-icons' && 'docs-socketless' || 'managed-socketless' }}"
 
 var releaseChainHostedRunnerPattern = regexp.MustCompile(`^\$\{\{ \(github\.repository == 'f5-sales-demo/api-specs-enriched' \|\| github\.repository == 'f5-sales-demo/marketplace' \|\| github\.repository == 'f5-sales-demo/[a-z0-9-]+' \|\| github\.repository == 'f5-sales-demo/terraform-provider-xcsh'\) && 'ubuntu-latest' \|\| \(github\.repository == 'f5-sales-demo/docs-icons' && 'docs-socketless' \|\| 'managed-socketless'\) \}\}$`)
@@ -422,7 +423,7 @@ func TestManagedSocketlessJobsUseImageResidentGoTools(t *testing.T) {
 		}
 		for jobID, job := range workflow.Jobs {
 			runsOn, _ := stringSlice(job["runs-on"])
-			canonicalRunsOn := canonicalizeRunsOn(runsOn, &[]string{}, jobID)
+			canonicalRunsOn := canonicalizeRunsOn(runsOn, &[]string{}, filepath.Base(path), jobID)
 			if !slicesContain(canonicalRunsOn, "managed-socketless") &&
 				!slicesContain(canonicalRunsOn, providerComputeRunnerLabel) {
 				continue
@@ -736,7 +737,7 @@ func stringSlice(value any) ([]string, error) {
 	}
 }
 
-func canonicalizeRunsOn(runsOn []string, errors *[]string, jobID string) []string {
+func canonicalizeRunsOn(runsOn []string, errors *[]string, filename, jobID string) []string {
 	canonical := append([]string(nil), runsOn...)
 	for index, label := range runsOn {
 		if !strings.Contains(label, "${{") {
@@ -757,6 +758,12 @@ func canonicalizeRunsOn(runsOn []string, errors *[]string, jobID string) []strin
 			}
 		case sharedSocketlessRunnerExpression:
 			canonical[index] = canonicalManagedSocketlessRunsOn[0]
+		case sharedHostedLinkedIssueRunnerExpression:
+			if filename == "super-linter.yml" && jobID == "linked-issue" {
+				canonical[index] = canonicalManagedSocketlessRunsOn[0]
+			} else {
+				*errors = append(*errors, jobID+": shared hosted linked-issue route requires its exact workflow job")
+			}
 		case docsSocketlessRunnerExpression:
 			canonical[index] = canonicalManagedSocketlessRunsOn[0]
 		default:
@@ -941,7 +948,7 @@ func validateWorkflowBytes(filename string, content []byte) []string {
 		isSelfHosted := runErr == nil && slicesContain(runsOn, "self-hosted")
 		canonicalRunsOn := runsOn
 		if runErr == nil {
-			canonicalRunsOn = canonicalizeRunsOn(runsOn, &errors, jobID)
+			canonicalRunsOn = canonicalizeRunsOn(runsOn, &errors, filename, jobID)
 		}
 		if isSelfHosted && !reflect.DeepEqual(canonicalRunsOn, canonicalLegacySelfHostedRunsOn) {
 			errors = append(errors, jobID+": invalid self-hosted tuple")
@@ -1071,7 +1078,7 @@ func TestProviderWorkflowContracts(t *testing.T) {
 		}
 		for jobID, job := range workflow.Jobs {
 			runsOn, _ := stringSlice(job["runs-on"])
-			canonicalRunsOn := canonicalizeRunsOn(runsOn, &[]string{}, jobID)
+			canonicalRunsOn := canonicalizeRunsOn(runsOn, &[]string{}, filename, jobID)
 			if slicesContain(canonicalRunsOn, "managed-socketless") ||
 				slicesContain(canonicalRunsOn, providerComputeRunnerLabel) {
 				managedSocketless[filename+"/"+jobID] = true
@@ -1257,10 +1264,26 @@ jobs:
 	}
 }
 
+func TestSharedHostedLinkedIssueRunnerIsScoped(t *testing.T) {
+	runsOn := []string{sharedHostedLinkedIssueRunnerExpression}
+	var issues []string
+	canonical := canonicalizeRunsOn(runsOn, &issues, "super-linter.yml", "linked-issue")
+	if len(issues) != 0 || !reflect.DeepEqual(canonical, canonicalManagedSocketlessRunsOn) {
+		t.Fatalf("shared linked-issue runner = %v, errors = %v", canonical, issues)
+	}
+	for _, route := range [][2]string{{"fixture.yml", "linked-issue"}, {"super-linter.yml", "another-job"}} {
+		issues = nil
+		canonicalizeRunsOn(runsOn, &issues, route[0], route[1])
+		if len(issues) == 0 {
+			t.Fatalf("shared linked-issue runner was accepted for %s/%s", route[0], route[1])
+		}
+	}
+}
+
 func TestReleaseChainLinkedIssueRunnerAcceptsRenamedRepository(t *testing.T) {
 	runsOn := []string{"${{ (github.repository == 'f5-sales-demo/api-specs-enriched' || github.repository == 'f5-sales-demo/marketplace' || github.repository == 'f5-sales-demo/multi-cloud-networking' || github.repository == 'f5-sales-demo/terraform-provider-xcsh') && 'ubuntu-latest' || (github.repository == 'f5-sales-demo/docs-icons' && 'docs-socketless' || 'managed-socketless') }}"}
 	issues := []string{}
-	canonical := canonicalizeRunsOn(runsOn, &issues, "check-linked-issues")
+	canonical := canonicalizeRunsOn(runsOn, &issues, "require-linked-issue.yml", "check-linked-issues")
 	if len(issues) != 0 {
 		t.Fatalf("renamed release-chain runner failed validation: %v", issues)
 	}
@@ -1287,7 +1310,7 @@ func TestReleaseChainLinkedIssueRunnerIsCanonicalHosted(t *testing.T) {
 		t.Fatal(err)
 	}
 	issues := []string{}
-	canonical := canonicalizeRunsOn(runsOn, &issues, "check-linked-issues")
+	canonical := canonicalizeRunsOn(runsOn, &issues, "require-linked-issue.yml", "check-linked-issues")
 	if len(issues) != 0 {
 		t.Fatalf("release-chain linked-issue runner failed validation: %v", issues)
 	}
