@@ -376,7 +376,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Select image-resident Go
-        if: runner.environment == 'self-hosted'
+        if: runner.environment == 'self-hosted' && steps.release_state.outputs.state != 'published'
         uses: ./.github/actions/select-image-go
 
       - name: Verify immutable Go toolchain
