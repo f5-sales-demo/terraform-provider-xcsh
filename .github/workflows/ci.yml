@@ -128,6 +128,10 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted' && steps.check.outputs.needs_validation == 'true'
+        uses: ./.github/actions/select-image-go
+
       - name: Verify immutable Go toolchain
         if: steps.check.outputs.needs_validation == 'true'
         run: |
@@ -150,6 +154,13 @@ jobs:
         run: |
           GOTOOLCHAIN=local go install github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@v0.25.0
           echo "$(go env GOPATH)/bin" >>"$GITHUB_PATH"
+
+      - name: Select image-resident Terraform
+        if: runner.environment == 'self-hosted' && steps.check.outputs.needs_validation == 'true'
+        run: |
+          terraform_bin=/opt/terraform/1.16.3
+          test -x "$terraform_bin/terraform"
+          printf '%s\n' "$terraform_bin" >> "$GITHUB_PATH"
 
       - name: Verify immutable Terraform toolchain
         if: steps.check.outputs.needs_validation == 'true'
@@ -229,6 +240,10 @@ jobs:
           else
             echo "needs_validation=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted' && steps.check.outputs.needs_validation == 'true'
+        uses: ./.github/actions/select-image-go
 
       - name: Verify immutable Go toolchain
         if: steps.check.outputs.needs_validation == 'true'

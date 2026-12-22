@@ -1,0 +1,10 @@
+name: Select image-resident Go
+description: Select the provider Go version from the immutable runner cache.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        go_bin="${RUNNER_TOOL_CACHE}/go/1.25.13/x64/bin"
+        test -x "$go_bin/go"
+        printf '%s\n' "$go_bin" >> "$GITHUB_PATH"

@@ -140,6 +140,17 @@ jobs:
         run: |
           GOTOOLCHAIN=local go install github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@v0.25.0
           echo "$(go env GOPATH)/bin" >>"$GITHUB_PATH"
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted'
+        uses: ./.github/actions/select-image-go
+
+      - name: Select image-resident Terraform
+        if: runner.environment == 'self-hosted'
+        run: |
+          terraform_bin=/opt/terraform/1.16.3
+          test -x "$terraform_bin/terraform"
+          printf '%s\n' "$terraform_bin" >> "$GITHUB_PATH"
+
       - name: Verify immutable generation toolchain
         run: |
           set -euo pipefail

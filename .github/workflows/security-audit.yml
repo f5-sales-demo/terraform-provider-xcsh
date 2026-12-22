@@ -28,6 +28,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select image-resident Go
+        if: runner.environment == 'self-hosted'
+        uses: ./.github/actions/select-image-go
+
       - name: Verify immutable Go security toolchain
         run: |
           go version
