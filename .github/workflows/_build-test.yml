@@ -57,7 +57,15 @@ jobs:
         env:
           RUNNER_LABEL: ${{ inputs.runner-label }}
         run: test "$RUNNER_LABEL" = terraform-provider-xcsh-compute
-      - name: Select the declared Go toolchain
+      - &select-image-go
+        name: Select image-resident Go
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          go_bin="${RUNNER_TOOL_CACHE}/go/1.25.13/x64/bin"
+          test -x "$go_bin/go"
+          printf '%s\n' "$go_bin" >> "$GITHUB_PATH"
+      - name: Set up Go for fork isolation
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
@@ -146,7 +154,9 @@ jobs:
         env:
           RUNNER_LABEL: ${{ inputs.runner-label }}
         run: test "$RUNNER_LABEL" = terraform-provider-xcsh-compute
-      - name: Select the declared Go toolchain
+      - *select-image-go
+      - name: Set up Go for fork isolation
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
@@ -208,7 +218,9 @@ jobs:
         with:
           token: ${{ github.token }}
           spec-dir: ${{ env.SPEC_DIR }}
-      - name: Select the declared Go toolchain
+      - *select-image-go
+      - name: Set up Go for fork isolation
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
@@ -266,7 +278,9 @@ jobs:
         env:
           RUNNER_LABEL: ${{ inputs.runner-label }}
         run: test "$RUNNER_LABEL" = terraform-provider-xcsh-compute
-      - name: Select the declared Go toolchain
+      - *select-image-go
+      - name: Set up Go for fork isolation
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
