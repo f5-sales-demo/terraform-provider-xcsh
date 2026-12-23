@@ -27,6 +27,7 @@ const providerComputeRunnerExpression = "${{ github.event_name == 'pull_request'
 const providerShellRunnerExpression = "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'managed-socketless' }}"
 const sharedSocketlessRunnerExpression = "${{ github.repository == 'f5-sales-demo/xcsh' && 'xcsh-socketless' || 'managed-socketless' }}"
 const sharedHostedLinkedIssueRunnerExpression = "${{ github.repository == 'f5-sales-demo/xcsh' && 'ubuntu-latest' || 'managed-socketless' }}"
+const sharedAutoMergeTokenRunnerExpression = "${{ github.repository == 'f5-sales-demo/xcsh' && 'xcsh-socketless' || contains(fromJSON('[\"f5-sales-demo/docs-builder\",\"f5-sales-demo/docs-icons\",\"f5-sales-demo/docs-theme\",\"f5-sales-demo/f5-sales-demo.github.io\",\"f5-sales-demo/i18n-core\",\"f5-sales-demo/starlight-llms-txt\"]'), github.repository) && 'docs-socketless' || 'managed-socketless' }}"
 const docsSocketlessRunnerExpression = "${{ github.repository == 'f5-sales-demo/docs-icons' && 'docs-socketless' || 'managed-socketless' }}"
 
 var releaseChainHostedRunnerPattern = regexp.MustCompile(`^\$\{\{ \(github\.repository == 'f5-sales-demo/api-specs-enriched' \|\| github\.repository == 'f5-sales-demo/marketplace' \|\| github\.repository == 'f5-sales-demo/[a-z0-9-]+' \|\| github\.repository == 'f5-sales-demo/terraform-provider-xcsh'\) && 'ubuntu-latest' \|\| \(github\.repository == 'f5-sales-demo/docs-icons' && 'docs-socketless' \|\| 'managed-socketless'\) \}\}$`)
@@ -764,6 +765,12 @@ func canonicalizeRunsOn(runsOn []string, errors *[]string, filename, jobID strin
 			} else {
 				*errors = append(*errors, jobID+": shared hosted linked-issue route requires its exact workflow job")
 			}
+		case sharedAutoMergeTokenRunnerExpression:
+			if filename == "auto-merge.yml" && jobID == "require-token" {
+				canonical[index] = canonicalManagedSocketlessRunsOn[0]
+			} else {
+				*errors = append(*errors, jobID+": shared auto-merge token route requires its exact workflow job")
+			}
 		case docsSocketlessRunnerExpression:
 			canonical[index] = canonicalManagedSocketlessRunsOn[0]
 		default:
@@ -1276,6 +1283,22 @@ func TestSharedHostedLinkedIssueRunnerIsScoped(t *testing.T) {
 		canonicalizeRunsOn(runsOn, &issues, route[0], route[1])
 		if len(issues) == 0 {
 			t.Fatalf("shared linked-issue runner was accepted for %s/%s", route[0], route[1])
+		}
+	}
+}
+
+func TestSharedAutoMergeTokenRunnerIsScoped(t *testing.T) {
+	runsOn := []string{sharedAutoMergeTokenRunnerExpression}
+	var issues []string
+	canonical := canonicalizeRunsOn(runsOn, &issues, "auto-merge.yml", "require-token")
+	if len(issues) != 0 || !reflect.DeepEqual(canonical, canonicalManagedSocketlessRunsOn) {
+		t.Fatalf("shared auto-merge token runner = %v, errors = %v", canonical, issues)
+	}
+	for _, route := range [][2]string{{"fixture.yml", "require-token"}, {"auto-merge.yml", "another-job"}} {
+		issues = nil
+		canonicalizeRunsOn(runsOn, &issues, route[0], route[1])
+		if len(issues) == 0 {
+			t.Fatalf("shared auto-merge token runner was accepted for %s/%s", route[0], route[1])
 		}
 	}
 }
